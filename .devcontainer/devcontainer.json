@@ -1,0 +1,53 @@
+{
+    "name": "Nav2",
+    "build": {
+        "dockerfile": "../Dockerfile",
+        "context": "..",
+        "args": {
+            "USERNAME": "${localEnv:USER}"
+        }
+    },
+    "containerEnv": {
+        "DISPLAY": "${localEnv:DISPLAY}"
+    },
+    "runArgs": [
+        "--name=localization_container",
+        "--cap-add=SYS_PTRACE", // enable debugging, e.g. gdb
+        "--ipc=host", // shared memory transport with host, e.g. rviz GUIs
+        "--network=host", // network access to host interfaces, e.g. eth0
+        "--pid=host", // DDS discovery with host, without --network=host
+        "--privileged", // device access to host peripherals, e.g. USB
+        "--security-opt=seccomp=unconfined", // enable debugging, e.g. gdb
+        "--volume=/tmp/.X11-unix:/tmp/.X11-unix", // X11 socket for GUI applications
+        "--gpus=all", // access to all GPUs, e.g. for GPU-accelerated applications,
+        "--runtime=nvidia" // use the NVIDIA container runtime
+    ],
+    "workspaceMount": "source=${localWorkspaceFolder},target=/home/${localEnv:USER}/localization_ws,type=bind",
+    "workspaceFolder": "/home/${localEnv:USER}/localization_ws",
+    "remoteUser": "${localEnv:USER}",
+    "remoteEnv": {
+        "OVERLAY_MIXINS": "release ccache lld",
+        "CCACHE_DIR": "/tmp/.ccache",
+        "QT_X11_NO_MITSHM": "1", // disable MIT-SHM for X11 forwarding
+        "DISPLAY": "${localEnv:DISPLAY}", // X11 forwarding
+    },
+    "customizations": {
+        "codespaces": {
+            "openFiles": [
+                "doc/development/codespaces.md"
+            ]
+        },
+        "vscode": {
+            "settings": {},
+            "extensions": [
+                "althack.ament-task-provider",
+                "eamodio.gitlens",
+                "esbenp.prettier-vscode",
+                "GitHub.copilot",
+                "ms-iot.vscode-ros",
+                "streetsidesoftware.code-spell-checker",
+                "twxs.cmake"
+            ]
+        }
+    }
+}
