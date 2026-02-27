@@ -4,3 +4,5 @@ devel/
 install/
 log/    
 .vscode/
+.venv/**
+rosbag2_*

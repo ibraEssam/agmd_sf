@@ -1,95 +1,37 @@
+# agmd_sf Sensor fusion package
 
-## TODO
+This package currently only support IMU-GPS fusion using factor graph backend.
 
-[]- Add GTSAM as dependencies 
+## Build
 
+### Import and install dependencies packages
 
+`cd src && vcs import . < thirdparty.repos && cd ..`
 
-## Simulation 
+`rosdep install --from-paths src --ignore-src -r -y`
 
-`code /home/hema/clearpath/robot.yaml`
+### Install evo-ape tool
 
-```yaml
-serial_number: a200-0000
-version: 0
-system:
-  hosts:
-    - hostname: cpr-a200-0000
-      ip: 192.168.131.1
-  ros2:
-    namespace: "/"
-platform:
-  attachments:
-    - name: front_bumper
-      type: a200.bumper
-      parent: front_bumper_mount
-    - name: rear_bumper
-      type: a200.bumper
-      parent: rear_bumper_mount
-    - name: top_plate
-      type: a200.top_plate
-      model: pacs
-    - name: sensor_arch
-      type: a200.sensor_arch
-      parent: default_mount
-      model: sensor_arch_300
-      enabled: true
-sensors:
-  gps:
-    - model: novatel_smart7
-      urdf_enabled: true
-      launch_enabled: true
-      parent: base_link
-      xyz: [0.0, 0.0, 0.0]
-      rpy: [0.0, 0.0, 0.0]
-      ros_parameters:
-        nmea_navsat_driver:
-          frame_id: gps_0_link
-          port: "/dev/clearpath/gps"
-          baud: 115200
-  imu:
-  - model: microstrain_imu
-    urdf_enabled: true
-    launch_enabled: true
-    parent: base_link
-    xyz: [0.0, 0.0, 0.0]
-    rpy: [0.0, 0.0, 0.0]
-    ros_parameters:
-      microstrain_inertial_driver:
-        imu_frame_id: imu_0_link
-        port: /dev/microstrain_main
-        use_enu_frame: true
-  lidar3d:
-  - model: velodyne_lidar
-    urdf_enabled: true
-    launch_enabled: true
-    parent: sensor_arch_mount
-    xyz: [0.0, 0.0, 0.0]
-    rpy: [0.0, 0.0, 0.0]
-    ros_parameters:
-      velodyne_driver_node:
-        frame_id: lidar3d_0_laser
-        device_ip: 192.168.131.25
-        port: 2368
-        model: VLP16
-      velodyne_transform_node:
-        model: VLP16
-        fixed_frame: lidar3d_0_laser
-        target_frame: lidar3d_0_laser
-```
+`python3 -m venv .venv && source .venv/bin/activate && pip install evo`
 
-`ros2 launch agmd_sf simulation.launch.py `
+### Build the workspace
 
-## Localization node
+`colcon build`
 
-`ros2 launch agmd_sf localization.launch.py imu_topic:=/sensors/imu_0/data gps_topic:=/sensors/gps_0/fix`
+## How to run
 
+### Simulation:
 
-## Clangd
+`ros2 launch summit_simulator robot_gazebo.launch.py`
 
-Generate `compile_commands.json` using `bear`
+### Localization
 
-`sudo apt install bear`
+`ros2 launch agmd_sf localization.launch.py map_frame:=odom_gt`
 
-`bear -- colcon build`
+### Collect Pose/GT
 
+`ros2 bag record --topics /ground_truth /pose`
+
+### Evaluate error
+
+`evo_ape bag2 rosbag2_2026_02_27-14_54_51/ /ground_truth /pose -p`
