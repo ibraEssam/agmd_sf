@@ -19,7 +19,7 @@ def generate_launch_description():
     )
     backend_type_arg = DeclareLaunchArgument(
         'backend_type',
-        default_value='ekf',
+        default_value='pose_graph',
         description='Backend type to use: ekf or pose_graph'
     )
     
@@ -75,33 +75,10 @@ def generate_launch_description():
             "backend_type": LaunchConfiguration('backend_type'),
         }],
         output='screen',
+        autostart=LaunchConfiguration('auto_start')
     )
     
-    # Automatically configure the node when auto_start is true
-    configure_event = EmitEvent(
-        event=ChangeState(
-            lifecycle_node_matcher=matches_action(localization_node),
-            transition_id=Transition.TRANSITION_CONFIGURE,
-        ),
-        condition=IfCondition(LaunchConfiguration('auto_start'))
-    )
-    
-    # When the node reaches the 'inactive' state, automatically activate it
-    activate_event = RegisterEventHandler(
-        OnStateTransition(
-            target_lifecycle_node=localization_node,
-            goal_state='inactive',
-            entities=[
-                EmitEvent(
-                    event=ChangeState(
-                        lifecycle_node_matcher=matches_action(localization_node),
-                        transition_id=Transition.TRANSITION_ACTIVATE,
-                    ),
-                ),
-            ],
-        ),
-        condition=IfCondition(LaunchConfiguration('auto_start'))
-    )
+   
     
     return LaunchDescription([
         use_sim_time_arg,
@@ -113,6 +90,4 @@ def generate_launch_description():
         imu_topic_arg,
         odom_topic_arg,
         localization_node,
-        configure_event,
-        activate_event,
     ])

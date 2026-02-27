@@ -22,8 +22,6 @@ find_package(nav_msgs REQUIRED)
 find_package(GTSAM REQUIRED)
 
 
-find_package(Eigen3 REQUIRED)
-
 set(dependencies
   rclcpp
   rclcpp_lifecycle
@@ -43,7 +41,7 @@ set(dependencies
 add_library(agmd_sf 
   src/agmd_sf.cpp
   src/ekf_backend.cpp
-  src/pose_graph_backend.cpp
+  src/pose_graph_imu_gps.cpp
   src/localization_node.cpp
 )
 add_library(agmd_sf::agmd_sf ALIAS agmd_sf)

@@ -78,7 +78,9 @@ private:
 
   // GPS
   bool gps_initialized_ = false;
-  std::array<double, 3> init_gps_xyz_;
+  std::array<double, 3> init_ecef_{};
+  double init_lat_deg_ = 0.0;
+  double init_lon_deg_ = 0.0;
 };
 
 } // namespace agmd_sf

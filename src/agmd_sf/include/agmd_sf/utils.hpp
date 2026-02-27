@@ -2,27 +2,45 @@
 #include <array>
 #include <cmath>
 namespace agmd_sf {
-    /**
-     * @brief Converts latitude, longitude, and altitude to ECEF (Earth-Centered Earth-Fixed) coordinates.
-     * 
-     * @param lat Latitude in degrees
-     * @param lon Longitude in degrees
-     * @param alt Altitude in meters
-     * @return std::array<double, 3> ECEF coordinates (x, y, z) in meters
-     */
-    static inline std::array<double, 3> llatoecef(double lat, double lon, double alt){
-        constexpr double a = 6378137.0; // Semi-major axis
-        constexpr double e2 = 6.69437999014e-3; // Square of eccentricity
+// Convert degrees to radians
+static inline double deg2rad(double deg) { return deg * M_PI / 180.0; }
 
-        const double lat_rad = lat * M_PI / 180.0;
-        const double lon_rad = lon * M_PI / 180.0;
+// LLA → ECEF (WGS-84)
+static std::array<double, 3> llaToEcef(double lat_deg, double lon_deg,
+                                       double alt_m) {
+  const double a = 6378137.0;        // WGS-84 semi-major axis (m)
+  const double e2 = 6.6943799901e-3; // WGS-84 first eccentricity squared
 
-        const double N = a / sqrt(1 - e2 * sin(lat_rad) * sin(lat_rad));
+  const double lat = deg2rad(lat_deg);
+  const double lon = deg2rad(lon_deg);
 
-        const double x = (N + alt) * cos(lat_rad) * cos(lon_rad);
-        const double y = (N + alt) * cos(lat_rad) * sin(lon_rad);
-        const double z = (N * (1 - e2) + alt) * sin(lat_rad);
+  const double N = a / std::sqrt(1.0 - e2 * std::sin(lat) * std::sin(lat));
 
-        return {x, y, z};
-    }
+  return {(N + alt_m) * std::cos(lat) * std::cos(lon),
+          (N + alt_m) * std::cos(lat) * std::sin(lon),
+          (N * (1.0 - e2) + alt_m) * std::sin(lat)};
 }
+
+// ECEF-relative → local ENU
+// ref_lat/lon: the reference point's latitude and longitude (degrees)
+// dx, dy, dz:  ECEF position minus ECEF reference position
+static std::array<double, 3> ecefDeltaToEnu(double ref_lat_deg,
+                                            double ref_lon_deg, double dx,
+                                            double dy, double dz) {
+  const double lat = deg2rad(ref_lat_deg);
+  const double lon = deg2rad(ref_lon_deg);
+
+  const double sinLat = std::sin(lat), cosLat = std::cos(lat);
+  const double sinLon = std::sin(lon), cosLon = std::cos(lon);
+
+  // Rotation matrix from ECEF-delta to ENU (3×3, row-major):
+  //   East  = [-sinLon,           cosLon,          0      ]
+  //   North = [-sinLat*cosLon,   -sinLat*sinLon,   cosLat ]
+  //   Up    = [ cosLat*cosLon,    cosLat*sinLon,   sinLat ]
+  const double e = -sinLon * dx + cosLon * dy;
+  const double n = -sinLat * cosLon * dx - sinLat * sinLon * dy + cosLat * dz;
+  const double u = cosLat * cosLon * dx + cosLat * sinLon * dy + sinLat * dz;
+
+  return {e, n, u};
+}
+} // namespace agmd_sf

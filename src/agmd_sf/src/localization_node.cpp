@@ -5,7 +5,7 @@
 #include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
 
 #include "agmd_sf/ekf_backend.hpp"
-#include "agmd_sf/pose_graph_backend.hpp"
+#include "agmd_sf/pose_graph_imu_gps.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 using namespace std::chrono_literals;
@@ -17,7 +17,7 @@ LocalizationNode::LocalizationNode(const rclcpp::NodeOptions &options)
   RCLCPP_INFO(this->get_logger(), "LocalizationNode created");
 
   // Declare parameters
-  this->declare_parameter("backend_type", "ekf");
+  this->declare_parameter("backend_type", "pose_graph");
   this->declare_parameter("map_frame", "map");
   this->declare_parameter("base_link_frame", "base_link");
   this->declare_parameter("transform_timeout", 0.1); // in seconds
@@ -45,7 +45,7 @@ LocalizationNode::on_configure(
     backend_ = std::make_unique<EKFBackend>();
     RCLCPP_INFO(this->get_logger(), "Using EKF backend");
   } else if (backend_type_ == "pose_graph") {
-    backend_ = std::make_unique<PoseGraphBackend>();
+    backend_ = std::make_unique<ImuGPSFactorGraph>();
     RCLCPP_INFO(this->get_logger(), "Using PoseGraph backend");
   } else {
     RCLCPP_ERROR(this->get_logger(),
@@ -56,11 +56,11 @@ LocalizationNode::on_configure(
 
   // Create subscribers
   imu_sub_ = this->create_subscription<sensor_msgs::msg::Imu>(
-      "imu/data", 10,
+      "/imu/data", 10,
       std::bind(&LocalizationNode::imuCallback, this, std::placeholders::_1));
 
   gps_sub_ = this->create_subscription<sensor_msgs::msg::NavSatFix>(
-      "gps", 10,
+      "/gps/fix", 10,
       std::bind(&LocalizationNode::gpsCallback, this, std::placeholders::_1));
 
   odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
@@ -148,8 +148,8 @@ void LocalizationNode::imuCallback(const sensor_msgs::msg::Imu::SharedPtr msg) {
   // transform the message to base_link frame if necessary
   geometry_msgs::msg::TransformStamped tf_msg;
   try {
-    tf_msg = tf_->lookupTransform(base_link_frame_, msg->header.frame_id,
-                                  rclcpp::Time(0), transform_timeout_);
+    tf_msg = tf_->lookupTransform(base_link_frame_, "imu_link", rclcpp::Time(0),
+                                  transform_timeout_);
   } catch (tf2::TransformException &ex) {
     RCLCPP_WARN(this->get_logger(),
                 "Could not transform IMU data from frame '%s' to '%s': %s",
@@ -159,11 +159,15 @@ void LocalizationNode::imuCallback(const sensor_msgs::msg::Imu::SharedPtr msg) {
   }
   auto imu_base_link = std::make_shared<sensor_msgs::msg::Imu>();
   tf2::doTransform(*msg, *imu_base_link, tf_msg);
-
+  imu_base_link->header.stamp = msg->header.stamp;
   if (backend_) {
     RCLCPP_DEBUG(this->get_logger(),
-                 "Received IMU data in frame '%s', transformed to '%s'",
-                 msg->header.frame_id.c_str(), base_link_frame_.c_str());
+                 "Received IMU data in frame '%s', transformed to '%s' "
+                 "timestamp: %d.%d original timestamp: %d.%d",
+                 msg->header.frame_id.c_str(), base_link_frame_.c_str(),
+                 imu_base_link->header.stamp.sec,
+                 imu_base_link->header.stamp.nanosec, msg->header.stamp.sec,
+                 msg->header.stamp.nanosec);
 
     backend_->processImu(imu_base_link);
   }
@@ -171,22 +175,38 @@ void LocalizationNode::imuCallback(const sensor_msgs::msg::Imu::SharedPtr msg) {
 
 void LocalizationNode::gpsCallback(
     const sensor_msgs::msg::NavSatFix::SharedPtr msg) {
-  auto xyz = llatoecef(msg->latitude, msg->longitude, msg->altitude);
-  if (!gps_initialized_) {
-    init_gps_xyz_ = xyz;
-    gps_initialized_ = true;
+  // Skip invalid fixes
+  if (msg->status.status < sensor_msgs::msg::NavSatStatus::STATUS_FIX) {
+    RCLCPP_WARN(this->get_logger(), "GPS: no fix, skipping.");
+    return;
   }
-  // normalize to initial position
-  xyz[0] -= init_gps_xyz_[0];
-  xyz[1] -= init_gps_xyz_[1];
-  xyz[2] -= init_gps_xyz_[2];
+
+  const auto ecef = llaToEcef(msg->latitude, msg->longitude, msg->altitude);
+
+  if (!gps_initialized_) {
+    init_ecef_ = ecef;
+    init_lat_deg_ = msg->latitude;
+    init_lon_deg_ = msg->longitude;
+    gps_initialized_ = true;
+    RCLCPP_INFO(this->get_logger(), "GPS reference point set.");
+    return;
+  }
+
+  // ECEF delta
+  const double dx = ecef[0] - init_ecef_[0];
+  const double dy = ecef[1] - init_ecef_[1];
+  const double dz = ecef[2] - init_ecef_[2];
+
+  // Rotate into local ENU — Z now points straight up, matching MakeSharedU
+  const auto enu = ecefDeltaToEnu(init_lat_deg_, init_lon_deg_, dx, dy, dz);
+
+  RCLCPP_INFO(this->get_logger(),
+              "GPS ENU: E=%.3f  N=%.3f  U=%.3f  (lat=%.6f lon=%.6f alt=%.1f)",
+              enu[0], enu[1], enu[2], msg->latitude, msg->longitude,
+              msg->altitude);
+
   if (backend_) {
-    RCLCPP_INFO(this->get_logger(),
-                "Received GPS data: lat=%.6f, lon=%.6f, alt=%.2f, xyz=(%.2f, "
-                "%.2f, %.2f)",
-                msg->latitude, msg->longitude, msg->altitude, xyz[0], xyz[1],
-                xyz[2]);
-    backend_->processGps(xyz[0], xyz[1], xyz[2]);
+    backend_->processGps(enu[0], enu[1], enu[2]);
   }
 }
 
